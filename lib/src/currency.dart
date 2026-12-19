@@ -1,43 +1,58 @@
-/// Türk Lirası formatlama
+/// Formats and parses Turkish lira amounts.
 class TurkishLira {
   TurkishLira._();
 
-  /// Sayıyı TL formatına çevirir
-  /// Örnek: 1250.5 → ₺1.250,50
-  static String format(num amount, {bool showSymbol = true, int decimals = 2}) {
-    final isNegative = amount < 0;
-    final abs = amount.abs();
-
-    final parts = abs.toStringAsFixed(decimals).split('.');
-    final intPart = parts[0];
-    final decPart = parts.length > 1 ? parts[1] : '00';
-
-    // Binlik ayraç ekle
-    final buffer = StringBuffer();
-    for (int i = 0; i < intPart.length; i++) {
-      if (i > 0 && (intPart.length - i) % 3 == 0) buffer.write('.');
-      buffer.write(intPart[i]);
+  /// Formats a finite amount using Turkish separators.
+  ///
+  /// [decimals] must be between 0 and 20. Amounts that cannot be
+  /// represented using fixed-point notation are rejected.
+  static String format(
+    num amount, {
+    bool showSymbol = true,
+    int decimals = 2,
+  }) {
+    RangeError.checkValueInInterval(decimals, 0, 20, 'decimals');
+    if (!amount.isFinite || amount.abs() >= 1e21) {
+      throw ArgumentError.value(amount, 'amount', 'Expected a finite amount below 1e21 in absolute value');
     }
 
-    final formatted = '${buffer.toString()},${decPart}';
-    final sign = isNegative ? '-' : '';
-    final symbol = showSymbol ? '₺' : '';
+    final fixed = amount.abs().toStringAsFixed(decimals);
+    final parts = fixed.split('.');
+    final digits = parts[0];
+    final buffer = StringBuffer();
 
-    return '$sign$symbol$formatted';
+    for (var i = 0; i < digits.length; i++) {
+      if (i > 0 && (digits.length - i) % 3 == 0) {
+        buffer.write('.');
+      }
+      buffer.write(digits[i]);
+    }
+
+    final sign = amount < 0 ? '-' : '';
+    final symbol = showSymbol ? '₺' : '';
+    final fraction = decimals == 0 ? '' : ',${parts[1]}';
+    return '$sign$symbol$buffer$fraction';
   }
 
-  /// String'den TL miktarını parse eder
-  /// Örnek: "₺1.250,50" → 1250.50
+  /// Parses a Turkish-formatted amount, or returns null if invalid.
+  ///
+  /// Accepts a leading sign, optional lira symbol, properly grouped
+  /// thousands and an optional decimal comma.
   static double? parse(String value) {
-    try {
-      final clean = value
-          .replaceAll('₺', '')
-          .replaceAll('.', '')
-          .replaceAll(',', '.')
-          .trim();
-      return double.parse(clean);
-    } catch (_) {
-      return null;
-    }
+    final input = value.trim();
+    final pattern = RegExp(
+      r'^([+-]?)₺?\s*([0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+)(?:,([0-9]+))?$',
+    );
+    final match = pattern.firstMatch(input);
+    if (match == null) return null;
+
+    final sign = match.group(1)!;
+    final integer = match.group(2)!.replaceAll('.', '');
+    final fraction = match.group(3);
+    final normalized = fraction == null
+        ? '$sign$integer'
+        : '$sign$integer.$fraction';
+    final parsed = double.tryParse(normalized);
+    return parsed != null && parsed.isFinite ? parsed : null;
   }
 }
